@@ -17,29 +17,6 @@ SCOPES = [
 
 class GmailService:
     def __init__(self) -> None:
-        """
-        Initializes the Gmail API service.
-        Handles OAuth 2.0 authorization automatically using credentials.json.
-        Generates and uses token.json for subsequent authentications.
-        """
-        self.creds = None
-    
-        if os.path.exists('token.json'):
-            self.creds = Credentials.from_authorized_user_file('token.json', SCOPES)
-            
-        if not self.creds or not self.creds.valid:
-            if self.creds and self.creds.expired and self.creds.refresh_token:
-                self.creds.refresh(Request())
-            else:
-                flow = InstalledAppFlow.from_client_secrets_file('credentials.json', SCOPES)
-                self.creds = flow.run_local_server(port=0)
-            
-            with open('token.json', 'w') as token:
-                token.write(self.creds.to_json())
-
-        self.service = build('gmail', 'v1', credentials=self.creds)
-
-    def __init__(self) -> None:
         self.creds = None
     
         if os.path.exists('token.json'):
@@ -53,6 +30,9 @@ class GmailService:
                 self.creds = None
 
             if not self.creds:
+                if os.environ.get("RENDER") or not os.path.exists('credentials.json'):
+                    raise RuntimeError("Valid token.json not found and cannot run local interactive auth server in headless cloud environment.")
+                
                 flow = InstalledAppFlow.from_client_secrets_file('credentials.json', SCOPES)
                 self.creds = flow.run_local_server(port=0)
             
