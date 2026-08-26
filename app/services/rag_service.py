@@ -4,21 +4,23 @@ from typing import List
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_openai import OpenAIEmbeddings
-from langchain_chroma import Chroma
+from langchain_pinecone import PineconeVectorStore
 from app.core.config import settings
 
 class RAGService:
     def __init__(self):
         """
-        Initializes the RAG Service and sets up the local ChromaDB path.
+        Initializes the RAG Service and sets up the Pinecone cloud vector database.
         """
-        
         self.embeddings = OpenAIEmbeddings(
             model="text-embedding-3-small",
             api_key=settings.OPENAI_API_KEY
         )
-        self.persist_directory = "data/chroma_db"
-        self.collection_name = "aura_threads_kb"
+        
+        self.index_name = "email-rag-index" 
+        
+        os.environ["PINECONE_API_KEY"] = settings.PINECONE_API_KEY
+        
         self.vector_store = None
 
     def load_custom_documents(self, data_dir: str = "data") -> List[Document]:
@@ -27,6 +29,10 @@ class RAGService:
         """
         documents = []
         
+        if not os.path.exists(data_dir):
+            print(f"Warning: Directory '{data_dir}' not found.")
+            return documents
+            
         for filename in os.listdir(data_dir):
             filepath = os.path.join(data_dir, filename)
             
@@ -37,7 +43,6 @@ class RAGService:
                 with open(filepath, 'r', encoding='utf-8') as f:
                     content = f.read()
                     
-                    # If it's a JSON file, convert it to a readable string format for the LLM
                     if filename.endswith('.json'):
                         data = json.loads(content)
                         content = json.dumps(data, indent=2)
@@ -54,15 +59,13 @@ class RAGService:
 
     def initialize_and_index(self):
         """
-        Loads files, chunks them, and saves them into the Chroma vector database.
-        Run this only once or when documents change.
+        Loads files, chunks them, and saves them into the Pinecone vector database.
         """
-        print("--- RAG: LOADING AND INDEXING KNOWLEDGE BASE ---")
-        
+        print("--- RAG: LOADING AND INDEXING KNOWLEDGE BASE TO PINECONE ---")
         
         docs = self.load_custom_documents()
         if not docs:
-            print("--- RAG ERROR: No documents found in data/ directory ---")
+            print("--- RAG ERROR: No documents found to index ---")
             return
 
         text_splitter = RecursiveCharacterTextSplitter(
@@ -72,28 +75,23 @@ class RAGService:
         )
         splits = text_splitter.split_documents(docs)
 
-        self.vector_store = Chroma.from_documents(
+        self.vector_store = PineconeVectorStore.from_documents(
             documents=splits,
             embedding=self.embeddings,
-            collection_name=self.collection_name,
-            persist_directory=self.persist_directory
+            index_name=self.index_name
         )
         
-        print(f"--- RAG: SUCCESS! Indexed {len(splits)} chunks into ChromaDB ---")
+        print(f"--- RAG: SUCCESS! Indexed {len(splits)} chunks into Pinecone ---")
 
     def query(self, user_question: str, k: int = 3) -> str:
         """
-        Searches the database for the 'k' most relevant chunks to the user's question.
-        Returns the combined text of those chunks.
+        Searches the Pinecone cloud database for the most relevant chunks.
         """
         if not self.vector_store:
-            # Reconnect to the existing database if it's already built on disk
-            self.vector_store = Chroma(
-                collection_name=self.collection_name,
-                persist_directory=self.persist_directory,
-                embedding_function=self.embeddings
+            self.vector_store = PineconeVectorStore(
+                index_name=self.index_name,
+                embedding=self.embeddings
             )
-
         
         results = self.vector_store.similarity_search(user_question, k=k)
         

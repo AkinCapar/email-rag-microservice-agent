@@ -5,6 +5,8 @@ class Settings(BaseSettings):
     
     OPENAI_API_KEY: str
 
+    PINECONE_API_KEY: str
+
     LANGCHAIN_TRACING_V2: str = "true"
     LANGSMITH_ENDPOINT: str = "https://api.smith.langchain.com"
     LANGSMITH_API_KEY: str
